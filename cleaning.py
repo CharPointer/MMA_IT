@@ -48,11 +48,6 @@ def repair_misplaced(row):
             row["Outdoor surface area"] = max(large)
     return row
 
-def normalize_column(mdf, column, ref=None): 
-    ref = mdf if ref is None else ref
-    mn, mx = ref[column].min(), ref[column].max()
-    return (mdf[column] - mn) / (mx - mn)
-
 def outlier_detection(mdf, column, ref=None):
     mdf = mdf.copy()
     ref = mdf if ref is None else ref
@@ -169,7 +164,7 @@ def clean_data(csv_path=None, save_dir=None):
     training_data = df.loc[train_idx].copy()
     testing_data = df.drop(train_idx).copy()
 
-    # 1) Cap outliers first, using the training set's fences for both sets.
+    # Cap outliers using the training set's fences for both sets.
     # Both area columns are left uncapped. Their IQR fences sit inside the
     # real range of villas and plots. log1p compresses that skew and keeps the order.
     cap_columns = ["Bedrooms", "Bathrooms"]
@@ -202,24 +197,10 @@ def clean_data(csv_path=None, save_dir=None):
         training_data[column] = training_data[column].fillna(median)
         testing_data[column] = testing_data[column].fillna(median)
 
-    # 2) Then normalize, using the training set's min/max for both sets.
-    # Both area columns are already log1p-transformed. Price stays in euros.
-    norm_columns = ["Bedrooms", "Bathrooms", "Indoor surface area", "Outdoor surface area"]
-    train_ref = training_data.copy()
-    minmax = {}
-    for column in norm_columns:
-        minmax[column] = {
-            "min": float(train_ref[column].min()),
-            "max": float(train_ref[column].max()),
-        }
-        training_data[column] = normalize_column(training_data, column)
-        testing_data[column] = normalize_column(testing_data, column, ref=train_ref)
-
     # Training-split values reused when preparing the test split.
     training_params = {
         "outlier_caps": outlier_caps,
         "impute_medians": impute_medians,
-        "minmax": minmax,
     }
 
     print("Train / Test shapes:", training_data.shape, testing_data.shape)
@@ -246,4 +227,4 @@ def clean_data(csv_path=None, save_dir=None):
 
 
 if __name__ == "__main__":
-    clean_data(csv_path="properties.csv", save_dir=Path(__file__).resolve().parent)
+    clean_data(csv_path="data/properties.csv", save_dir=Path(__file__).resolve().parent)

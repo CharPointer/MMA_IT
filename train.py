@@ -7,11 +7,12 @@ from sklearn.decomposition import PCA
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error
 from sklearn.model_selection import train_test_split
+import joblib
 
-CSV_PATH = "/kaggle/working/training_data.csv"
-IMG_ROOT = "/kaggle/input/datasets/c4rn1v0r3/spanish-real-estate-images"
+CSV_PATH = "training_data.csv"
+IMG_ROOT = "data/images/images"
 MAX_IMGS = 10
-N_PCA = 8
+N_PCA = 16
 
 print("* Loading CSV...")
 df = pd.read_csv(CSV_PATH)
@@ -70,7 +71,7 @@ else:
 
 print("* Mean-pooling to one vector per property...")
 emb_df = pd.DataFrame(embs[valid], index=img_df.Reference[valid].values)
-obj_emb = emb_df.groupby(level=0).mean()       # rows = Reference, 512 columns
+obj_emb = emb_df.groupby(level=0).mean()
 print(f"    {obj_emb.shape[0]} properties with embeddings")
 
 print("* Splitting and running PCA (fit on train only)...")
@@ -98,21 +99,12 @@ tab_cols = [c for c in df.columns
 print("* Training random forests and comparing...")
 for label, cols in [("tabular only", tab_cols),
                     ("tabular + images", tab_cols + ["has_images"] + img_cols)]:
-    rf = RandomForestRegressor(n_estimators=500, n_jobs=-1, random_state=0)
+    rf = RandomForestRegressor(n_estimators=50, min_samples_leaf=5, n_jobs=-1, random_state=0)
     rf.fit(train_i[cols], train_i["logPrice"])
     pred = np.expm1(rf.predict(val_i[cols]))
     mae = mean_absolute_error(val_i["Price"], pred)
     print(f"    {label:18s} val MAE: {mae:,.0f} EUR")
 
-from sklearn.model_selection import KFold, cross_val_predict
-train_i = add_img_features(train)
-kf = KFold(5, shuffle=True, random_state=0)
-for label, cols in [("tabular", tab_cols), ("tab+img", tab_cols + ["has_images"] + img_cols)]:
-    rf = RandomForestRegressor(n_estimators=300, n_jobs=-1, random_state=0)
-    pred = np.expm1(cross_val_predict(rf, train_i[cols], train_i["logPrice"], cv=kf))
-    errs = np.abs(train_i["Price"].to_numpy() - pred)
-    print(
-        label,
-        f"MAE {errs.mean():,.0f}",
-        [f"{errs[i].mean():,.0f}" for _, i in kf.split(train_i)],
-    )
+
+joblib.dump({"model": rf, "pca": pca}, "rf.joblib", compress=3)
+print("* Successfully saved tree")
