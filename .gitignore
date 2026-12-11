@@ -1,3 +1,9 @@
+training_data.csv
+testing_data.csv
+training_params.json
+test.py
+data/*
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
