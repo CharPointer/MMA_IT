@@ -1,4 +1,4 @@
-import os, numpy as np, pandas as pd, torch
+import os, numpy as np, pandas as pd, torch, joblib
 from PIL import Image
 from tqdm.auto import tqdm
 from torch.utils.data import Dataset, DataLoader
@@ -6,42 +6,38 @@ from transformers import CLIPModel, CLIPProcessor
 from sklearn.decomposition import PCA
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error
-from sklearn.model_selection import train_test_split
-import joblib
+from sklearn.model_selection import KFold
 
 CSV_PATH = "training_data.csv"
-IMG_ROOT = "data/images/images"
-MAX_IMGS = 10
-N_PCA = 16
+IMG_ROOT = "images"
+MAX_IMGS, N_PCA = 10, 16
+CACHE_EMBS, CACHE_VALID, CACHE_IMGS = "img_embs.npy", "img_valid.npy", "img_df.csv"
 
 print("* Loading CSV...")
 df = pd.read_csv(CSV_PATH)
+df["Reference"] = df["Reference"].astype(str)
+df["logPrice"] = np.log1p(df["Price"])
 print(f"    {len(df)} rows")
 
-CACHE_EMBS, CACHE_VALID, CACHE_IMGS = "img_embs.npy", "img_valid.npy", "img_df.csv"
 
 if all(os.path.exists(p) for p in [CACHE_EMBS, CACHE_VALID, CACHE_IMGS]):
-    print("* Found cached embeddings, loading from disk (skipping scan and CLIP)...")
-    embs = np.load(CACHE_EMBS)
-    valid = np.load(CACHE_VALID)
+    print("* Loading cached embeddings...")
+    embs, valid = np.load(CACHE_EMBS), np.load(CACHE_VALID)
     img_df = pd.read_csv(CACHE_IMGS, dtype={"Reference": str})
-    print(f"    loaded: {embs.shape}, {(~valid).sum()} unreadable images")
 else:
-    print("* Listing image files per property...")
+    print("* Listing image files...")
     rows = []
-    for ref in tqdm(df["Reference"].astype(str), desc="Scanning folders"):
+    for ref in tqdm(df["Reference"], desc="Scanning folders"):
         folder = os.path.join(IMG_ROOT, ref)
         if os.path.isdir(folder):
             files = sorted(f for f in os.listdir(folder)
                            if f.lower().endswith((".jpg", ".jpeg", ".png", ".webp")))
             rows += [(ref, os.path.join(folder, f)) for f in files[:MAX_IMGS]]
     img_df = pd.DataFrame(rows, columns=["Reference", "path"])
-    print(f"    {len(img_df)} images across {img_df.Reference.nunique()} properties")
 
-    print("* Embedding images with CLIP (this is the slow step)...")
-    device = "cuda"
+    print("* Embedding images with CLIP...")
     name = "openai/clip-vit-base-patch32"
-    model = CLIPModel.from_pretrained(name).half().to(device).eval()
+    model = CLIPModel.from_pretrained(name).half().to("cuda").eval()
     proc = CLIPProcessor.from_pretrained(name)
 
     class ImgDS(Dataset):
@@ -53,58 +49,53 @@ else:
             except Exception:
                 return torch.zeros(3, 224, 224), False
 
-    loader = DataLoader(ImgDS(), batch_size=128, num_workers=4)
     embs, valid = [], []
     with torch.no_grad():
-        for x, ok in tqdm(loader, desc="Embedding batches"):
-            e = model.get_image_features(pixel_values=x.to(device).half())
+        for x, ok in tqdm(DataLoader(ImgDS(), batch_size=128, num_workers=4), desc="Embedding"):
+            e = model.get_image_features(pixel_values=x.to("cuda").half())
             if not torch.is_tensor(e):
                 e = e.pooler_output
             embs.append(torch.nn.functional.normalize(e, dim=-1).float().cpu())
             valid.append(ok)
-    embs = torch.cat(embs).numpy()
-    valid = torch.cat(valid).numpy()
-    np.save(CACHE_EMBS, embs); np.save(CACHE_VALID, valid)
-    img_df.to_csv(CACHE_IMGS, index=False)
-    print(f"    done: {embs.shape}, {(~valid).sum()} unreadable images skipped")
+    embs, valid = torch.cat(embs).numpy(), torch.cat(valid).numpy()
+    np.save(CACHE_EMBS, embs); np.save(CACHE_VALID, valid); img_df.to_csv(CACHE_IMGS, index=False)
 
 
-print("* Mean-pooling to one vector per property...")
-emb_df = pd.DataFrame(embs[valid], index=img_df.Reference[valid].values)
-obj_emb = emb_df.groupby(level=0).mean()
-print(f"    {obj_emb.shape[0]} properties with embeddings")
-
-print("* Splitting and running PCA (fit on train only)...")
-df["Reference"] = df["Reference"].astype(str)
+print("* Mean-pooling per property...")
+obj_emb = pd.DataFrame(embs[valid], index=img_df.Reference[valid].values).groupby(level=0).mean()
 df["has_images"] = df["Reference"].isin(obj_emb.index).astype(int)
-df["logPrice"] = np.log1p(df["Price"])
-train, val = train_test_split(df, test_size=0.2, random_state=0)
+df = df.reset_index(drop=True)
+tab_cols = [c for c in df.columns if c not in ["Price", "logPrice", "Reference", "has_images"]]
 
-train_with_imgs = train[train.has_images == 1].Reference
-pca = PCA(n_components=N_PCA, random_state=0).fit(obj_emb.loc[train_with_imgs])
-print(f"    variance kept: {pca.explained_variance_ratio_.sum():.1%}")
-Z = pd.DataFrame(pca.transform(obj_emb), index=obj_emb.index).add_prefix("img_")
+def build_features(fit_df, frames):
+    pca = PCA(n_components=N_PCA, random_state=0).fit(
+        obj_emb.loc[fit_df.loc[fit_df.has_images == 1, "Reference"]])
+    Z = pd.DataFrame(pca.transform(obj_emb), index=obj_emb.index).add_prefix("img_")
+    out = []
+    for f in frames:
+        o = f.merge(Z, left_on="Reference", right_index=True, how="left")
+        o[Z.columns] = o[Z.columns].fillna(0)
+        out.append(o)
+    return pca, out, list(Z.columns)
 
-def add_img_features(d):
-    out = d.merge(Z, left_on="Reference", right_index=True, how="left")
-    img_cols = [c for c in out.columns if c.startswith("img_")]
-    out[img_cols] = out[img_cols].fillna(0)
-    return out
+def make_rf():
+    return RandomForestRegressor(n_estimators=50, min_samples_leaf=5, n_jobs=-1, random_state=0)
 
-train_i, val_i = add_img_features(train), add_img_features(val)
-img_cols = [c for c in train_i.columns if c.startswith("img_")]
-tab_cols = [c for c in df.columns
-            if c not in ["Price", "logPrice", "Reference", "has_images"]]
+print("* Cross-validating...")
+cv = {"tabular only": [], "tabular + images": []}
+for tr_idx, va_idx in tqdm(list(KFold(5, shuffle=True, random_state=0).split(df)), desc="Folds"):
+    tr, va = df.iloc[tr_idx], df.iloc[va_idx]
+    _, (tr_i, va_i), img_cols = build_features(tr, [tr, va])
+    for label, cols in [("tabular only", tab_cols),
+                        ("tabular + images", tab_cols + ["has_images"] + img_cols)]:
+        rf = make_rf().fit(tr_i[cols], tr_i["logPrice"])
+        cv[label].append(mean_absolute_error(va_i["Price"], np.expm1(rf.predict(va_i[cols]))))
+for label, maes in cv.items():
+    print(f"    {label:18s} CV MAE: {np.mean(maes):,.0f} ± {np.std(maes):,.0f} EUR")
 
-print("* Training random forests and comparing...")
-for label, cols in [("tabular only", tab_cols),
-                    ("tabular + images", tab_cols + ["has_images"] + img_cols)]:
-    rf = RandomForestRegressor(n_estimators=50, min_samples_leaf=5, n_jobs=-1, random_state=0)
-    rf.fit(train_i[cols], train_i["logPrice"])
-    pred = np.expm1(rf.predict(val_i[cols]))
-    mae = mean_absolute_error(val_i["Price"], pred)
-    print(f"    {label:18s} val MAE: {mae:,.0f} EUR")
-
-
-joblib.dump({"model": rf, "pca": pca}, "rf.joblib", compress=3)
-print("* Successfully saved tree")
+print("* Final fit on all data...")
+pca, (df_i,), img_cols = build_features(df, [df])
+final_cols = tab_cols + ["has_images"] + img_cols
+rf = make_rf().fit(df_i[final_cols], df_i["logPrice"])
+joblib.dump({"model": rf, "pca": pca, "final_cols": final_cols}, "rf.joblib", compress=3)
+print("* Saved model, PCA and column list")
