@@ -1,0 +1,255 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<header>
+    <h1>Nekilnojamojo turto kainos prognozė</h1>
+    <p>Real Estate Southern Spain 2024 · užpildykite anketą ir gaukite prognozuojamą kainą</p>
+</header>
+
+
+<!-- ==================== ANKETA ==================== -->
+<form id="f">
+    {% csrf_token %}
+
+    <!-- Vieta ir tipas -->
+    <fieldset>
+        <legend>Vieta ir tipas</legend>
+
+        <div class="grid">
+            <div>
+                <label for="location">Vieta</label>
+                <select id="location" name="location">
+                    {% for l in locations %}
+                    <option value="{{ l }}">{{ l }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div>
+                <label for="type">Objekto tipas</label>
+                <select id="type" name="type">
+                    {% for t in types %}
+                    <option value="{{ t }}">{{ t }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+    </fieldset>
+
+    <!-- Skaitiniai parametrai -->
+    <fieldset>
+        <legend>Parametrai</legend>
+
+        <p class="note" style="margin: -4px 0 12px;">
+            Nežinomus laukus palikite tuščius (pvz. sklypui – miegamuosius). Modelis tai įvertina.
+        </p>
+
+        <div class="grid">
+            <div>
+                <label for="bedrooms">Miegamųjų sk.</label>
+                <input type="number" id="bedrooms" name="bedrooms" min="0" max="50" value="2">
+            </div>
+
+            <div>
+                <label for="bathrooms">Vonios kambarių sk.</label>
+                <input type="number" id="bathrooms" name="bathrooms" min="0" max="50" value="1">
+            </div>
+
+            <div>
+                <label for="indoor">Vidaus plotas, m²</label>
+                <input type="number" id="indoor" name="indoor" min="0" step="any" value="90">
+            </div>
+
+            <div>
+                <label for="outdoor">Išorės plotas, m²</label>
+                <input type="number" id="outdoor" name="outdoor" min="0" step="any" placeholder="nežinoma">
+            </div>
+        </div>
+    </fieldset>
+
+    <!-- Kiti požymiai (varnelės) -->
+    <fieldset>
+        <legend>Kiti požymiai</legend>
+
+        <input type="text" id="featFilter"
+               placeholder="Ieškoti požymio (pvz. close to town, pool)…">
+
+        <div class="feats" id="feats">
+            {% for ft in features %}
+            <label>
+                <input type="checkbox" name="features" value="{{ ft }}">
+                {{ ft }}
+            </label>
+            {% endfor %}
+        </div>
+    </fieldset>
+
+    <!-- Nuotraukos -->
+    <fieldset>
+        <legend>Nuotraukos</legend>
+
+        <div class="drop" id="drop">
+            Spustelėkite arba nutempkite nuotraukas čia
+            <input type="file" id="photos" accept="image/*" multiple hidden>
+        </div>
+
+        <div class="thumbs" id="thumbs"></div>
+    </fieldset>
+
+    <button type="submit" id="btn">Skaičiuoti kainą</button>
+</form>
+
+
+<!-- ==================== REZULTATAS ==================== -->
+<div class="result" id="res">
+    <div class="lbl">Prognozuojama kaina</div>
+    <div class="price" id="price"></div>
+    <div class="range" id="range"></div>
+    <div class="note" id="rnote"></div>
+</div>
+
+
+<script>
+    // ---------- Pagalbinės reikšmės ----------
+
+    // Laukų pavadinimai klaidų pranešimams
+    const LABELS = {
+        location:  "Vieta",
+        type:      "Tipas",
+        bedrooms:  "Miegamieji",
+        bathrooms: "Vonios kambariai",
+        indoor:    "Vidaus plotas",
+        outdoor:   "Išorės plotas",
+        features:  "Požymiai",
+    };
+
+    // 1234567 -> "1 234 567 €"
+    function formatEur(n) {
+        return new Intl.NumberFormat("lt-LT", { maximumFractionDigits: 0 }).format(n) + " €";
+    }
+
+    // Puslapio elementai
+    const form       = document.getElementById("f");
+    const button     = document.getElementById("btn");
+    const fileInput  = document.getElementById("photos");
+    const dropZone   = document.getElementById("drop");
+    const thumbs     = document.getElementById("thumbs");
+    const featFilter = document.getElementById("featFilter");
+
+    const resultBox  = document.getElementById("res");
+    const priceText  = document.getElementById("price");
+    const rangeText  = document.getElementById("range");
+    const noteText   = document.getElementById("rnote");
+
+
+    // ---------- Nuotraukos ----------
+
+    let files = [];   // visos pasirinktos nuotraukos
+
+    function addFiles(newFiles) {
+        const images = [...newFiles].filter(f => f.type.startsWith("image/"));
+        files = files.concat(images);
+        showThumbs();
+    }
+
+    function showThumbs() {
+        thumbs.innerHTML = "";
+        for (const file of files) {
+            const img = document.createElement("img");
+            img.src = URL.createObjectURL(file);
+            thumbs.appendChild(img);
+        }
+    }
+
+    // paspaudus – atidaromas failų pasirinkimo langas
+    dropZone.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", () => addFiles(fileInput.files));
+
+    // nutempimas (drag & drop)
+    dropZone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        dropZone.style.borderColor = "var(--acc)";
+    });
+
+    dropZone.addEventListener("dragleave", () => {
+        dropZone.style.borderColor = "";
+    });
+
+    dropZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropZone.style.borderColor = "";
+        addFiles(e.dataTransfer.files);
+    });
+
+
+    // ---------- Požymių paieška ----------
+
+    featFilter.addEventListener("input", () => {
+        const query = featFilter.value.toLowerCase();
+        document.querySelectorAll("#feats label").forEach((label) => {
+            const matches = label.textContent.toLowerCase().includes(query);
+            label.style.display = matches ? "" : "none";
+        });
+    });
+
+
+    // ---------- Rezultato rodymas ----------
+
+    function showResult(price, range, note) {
+        priceText.textContent = price;
+        rangeText.textContent = range;
+        noteText.textContent  = note;
+        resultBox.style.display = "block";
+        resultBox.scrollIntoView({ behavior: "smooth" });
+    }
+
+    function showErrors(errors) {
+        const lines = Object.entries(errors).map(
+            ([field, messages]) => `${LABELS[field] || field}: ${messages.join(" ")}`
+        );
+        showResult("Patikrinkite duomenis", lines.join(" · "), "");
+    }
+
+    function showPrice(answer) {
+        const range = (answer.low != null)
+            ? `Tikėtinas intervalas: ${formatEur(answer.low)} – ${formatEur(answer.high)}`
+            : "";
+        const note = answer.n_photos ? `Įvertinta nuotraukų: ${answer.n_photos}.` : "";
+
+        showResult(formatEur(answer.price), range, note);
+    }
+
+
+    // ---------- Anketos siuntimas ----------
+
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();   // puslapis neperkraunamas
+
+        const data = new FormData(form);
+        for (const file of files) {
+            data.append("photos", file);
+        }
+
+        button.disabled = true;
+        button.textContent = "Skaičiuojama…";
+
+        try {
+            const response = await fetch("/predict/", { method: "POST", body: data });
+            const answer = await response.json();
+
+            if (!answer.ok) {
+                showErrors(answer.errors);
+            } else if (answer.price !== null) {
+                showPrice(answer);
+            }
+        } catch (err) {
+            showResult("Klaida", String(err), "");
+        }
+
+        button.disabled = false;
+        button.textContent = "Skaičiuoti kainą";
+    });
+</script>
+
+{% endblock %}

@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}NT kainos prognozė{% endblock %}</title>
+
+    <style>
+        /* ========== Spalvos (keiskite čia – pasikeis visoje svetainėje) ========== */
+        :root {
+            --bg:    #120d1d;   /* puslapio fonas */
+            --card:  #1c1530;   /* kortelių fonas */
+            --ink:   #ece6fb;   /* pagrindinis tekstas */
+            --muted: #a196bf;   /* pilkas, antraeilis tekstas */
+            --line:  #33284f;   /* rėmeliai */
+            --acc:   #8b5cf6;   /* akcento spalva (mygtukai, antraštės) */
+            --acc2:  #2c2050;   /* šviesus akcentas */
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--ink);
+        }
+
+        .wrap {
+            max-width: 860px;
+            margin: 0 auto;
+            padding: 32px 20px 60px;
+        }
+
+
+        /* ========== Navigacija ========== */
+        nav {
+            display: flex;
+            gap: 6px;
+            margin-bottom: 26px;
+            border-bottom: 1px solid var(--line);
+        }
+
+        nav a {
+            padding: 10px 14px;
+            margin-bottom: -1px;
+            color: var(--muted);
+            font-weight: 600;
+            text-decoration: none;
+            border-bottom: 2px solid transparent;
+        }
+
+        nav a.on,
+        nav a:hover {
+            color: var(--acc);
+            border-color: var(--acc);
+        }
+
+
+        /* ========== Puslapio antraštė ========== */
+        header h1 {
+            font-size: 1.7rem;
+            margin: 0 0 4px;
+        }
+
+        header p {
+            color: var(--muted);
+            margin: 0 0 24px;
+        }
+
+
+        /* ========== Kortelės (baltos dėžutės) ========== */
+        form,
+        .result,
+        .card {
+            background: var(--card);
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            padding: 24px;
+        }
+
+        .card {
+            margin-bottom: 18px;
+        }
+
+        legend,
+        .card h2 {
+            margin: 0 0 12px;
+            color: var(--acc);
+            font-size: 0.95rem;
+            font-weight: 650;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+
+
+        /* ========== Anketa ========== */
+        fieldset {
+            border: 0;
+            padding: 0;
+            margin: 0 0 22px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 14px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 5px;
+            color: var(--muted);
+            font-size: 0.88rem;
+        }
+
+        input[type=text],
+        input[type=number],
+        select {
+            width: 100%;
+            padding: 10px 12px;
+            font-size: 1rem;
+            background: #fff;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+        }
+
+        input:focus,
+        select:focus {
+            outline: 2px solid var(--acc2);
+            border-color: var(--acc);
+        }
+
+        /* Požymių varnelių sąrašas */
+        .feats {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            gap: 6px 14px;
+            max-height: 260px;
+            overflow: auto;
+            padding: 8px;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+        }
+
+        .feats label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 0;
+            color: var(--ink);
+            font-size: 0.9rem;
+            cursor: pointer;
+        }
+
+        #featFilter {
+            margin-bottom: 8px;
+        }
+
+        /* Nuotraukų įkėlimas */
+        .drop {
+            padding: 18px;
+            text-align: center;
+            color: var(--muted);
+            border: 2px dashed var(--line);
+            border-radius: 10px;
+            cursor: pointer;
+        }
+
+        .thumbs {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 10px;
+        }
+
+        .thumbs img {
+            width: 84px;
+            height: 64px;
+            object-fit: cover;
+            border-radius: 6px;
+        }
+
+        /* Mygtukas */
+        button {
+            width: 100%;
+            padding: 14px 22px;
+            background: var(--acc);
+            color: #fff;
+            font-size: 1.05rem;
+            font-weight: 600;
+            border: 0;
+            border-radius: 10px;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+
+
+        /* ========== Rezultatas (kaina) ========== */
+        .result {
+            display: none;          /* parodomas po skaičiavimo */
+            margin-top: 20px;
+            text-align: center;
+        }
+
+        .result .lbl {
+            color: var(--muted);
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .result .price {
+            margin: 6px 0;
+            color: var(--acc);
+            font-size: 2.6rem;
+            font-weight: 750;
+        }
+
+        .result .range {
+            color: var(--muted);
+        }
+
+        .note {
+            margin-top: 10px;
+            color: var(--muted);
+            font-size: 0.82rem;
+        }
+
+
+        /* ========== „Apie projektą“ puslapis ========== */
+        .team {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 14px;
+        }
+
+        .member {
+            padding: 18px;
+            text-align: center;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+        }
+
+        .avatar {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 60px;
+            height: 60px;
+            margin: 0 auto 10px;
+            background: var(--acc2);
+            color: var(--acc);
+            font-size: 1.2rem;
+            font-weight: 700;
+            border-radius: 50%;
+        }
+
+        .member .name {
+            font-weight: 650;
+        }
+
+        .member .role {
+            margin-top: 4px;
+            color: var(--muted);
+            font-size: 0.88rem;
+        }
+
+        .info {
+            display: grid;
+            grid-template-columns: max-content 1fr;
+            gap: 6px 18px;
+        }
+
+        .info dt {
+            color: var(--muted);
+        }
+
+        .info dd {
+            margin: 0;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="wrap">
+
+        <nav>
+            <a href="/" {% if active == 'index' %}class="on"{% endif %}>Kainos prognozė</a>
+            <a href="/apie/" {% if active == 'about' %}class="on"{% endif %}>Apie projektą</a>
+        </nav>
+
+        {% block content %}{% endblock %}
+
+    </div>
+</body>
+</html>
