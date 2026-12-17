@@ -103,6 +103,10 @@ def _run_tabular_cv(
             model = build_tabular_estimator(model_key, fast=fast)
             model.fit(X_tr_arr, y_tr)
             pred_log = model.predict(X_va_arr)
+        elif model_key == "lgbm":
+            model = build_tabular_estimator(model_key, fast=fast)
+            model.fit(X_tr.to_numpy(dtype=np.float32), y_tr)
+            pred_log = model.predict(X_va.to_numpy(dtype=np.float32))
         else:
             model = build_tabular_estimator(model_key, fast=fast)
             model.fit(X_tr, y_tr)

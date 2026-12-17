@@ -87,6 +87,8 @@ class PricePredictor:
         X_full = X_full[self.final_cols]
         if self.scaler is not None:
             X_in = self.scaler.transform(X_full)
+        elif self.model_key == "lgbm":
+            X_in = X_full.to_numpy(dtype=np.float32)
         else:
             X_in = X_full
         return self.estimator.predict(X_in)
@@ -128,7 +130,12 @@ class PricePredictor:
                 X_full[f"img_{i}"] = float(z[i])
 
         X_full = X_full[self.final_cols]
-        X_in = self.scaler.transform(X_full) if self.scaler is not None else X_full
+        if self.scaler is not None:
+            X_in = self.scaler.transform(X_full)
+        elif self.model_key == "lgbm":
+            X_in = X_full.to_numpy(dtype=np.float32)
+        else:
+            X_in = X_full
         pred_log = self.estimator.predict(X_in)[0]
         return float(safe_expm1(pred_log))
 
