@@ -1,3 +1,4 @@
+from functools import lru_cache
 import json
 from pathlib import Path
 
@@ -16,6 +17,7 @@ RAW_COLUMNS = [
     "Bathrooms", "Indoor surface area", "Outdoor surface area", "Features",
 ]
 
+
 def _is_missing(value):
     if value is None:
         return True
@@ -26,6 +28,7 @@ def _is_missing(value):
     except (TypeError, ValueError):
         return False
 
+
 def _to_number(value):
     if _is_missing(value):
         return np.nan
@@ -35,11 +38,13 @@ def _to_number(value):
             return np.nan
     return float(value)
 
+
 def _text(value):
     if _is_missing(value):
         return np.nan
     text = str(value).strip()
     return text if text else np.nan
+
 
 def _property_type(record):
     property_type = _text(record.get("Property type", np.nan))
@@ -53,6 +58,7 @@ def _property_type(record):
     cleaned = cleaned.str.replace(r"^\d+\s+", "", regex=True)
     return cleaned.iloc[0]
 
+
 def _read_raw(csv_path):
     df = pd.read_csv(csv_path, header=None, names=RAW_COLUMNS)
     df["Price"] = (
@@ -64,8 +70,10 @@ def _read_raw(csv_path):
     df["Property type"] = df["Property type"].str.replace(r"^\d+\s+", "", regex=True)
     return df
 
-def _kept_categories(csv_path):
-    df = _read_raw(Path(csv_path))
+
+@lru_cache(maxsize=4)
+def _kept_categories(csv_path_str: str):
+    df = _read_raw(Path(csv_path_str))
     train_part = df.sample(frac=0.8, random_state=0)
     kept = {}
     for column in ("Location", "Property type"):
@@ -73,12 +81,17 @@ def _kept_categories(csv_path):
         kept[column] = [str(value) for value in counts[counts >= 30].index]
     return kept
 
-def _model_columns(training_path):
-    columns = pd.read_csv(training_path, nrows=0).columns.tolist()
+
+@lru_cache(maxsize=4)
+def _model_columns(training_path_str: str):
+    columns = pd.read_csv(training_path_str, nrows=0).columns.tolist()
     return [column for column in columns if column not in ("Reference", "Price")]
 
-def _load_params(params_path):
-    return json.loads(Path(params_path).read_text(encoding="utf-8"))
+
+@lru_cache(maxsize=4)
+def _load_params(params_path_str: str):
+    return json.loads(Path(params_path_str).read_text(encoding="utf-8"))
+
 
 def prepare_record(record, data_dir=None):
     if isinstance(record, pd.DataFrame):
@@ -91,9 +104,12 @@ def prepare_record(record, data_dir=None):
         raise TypeError("record must be a dict of the original listing fields")
 
     data_dir = Path(data_dir) if data_dir is not None else DATA_DIR
-    params = _load_params(data_dir / "training_params.json")
-    kept = _kept_categories(data_dir / "properties.csv")
-    columns = _model_columns(data_dir / "training_data.csv")
+    params = _load_params(str(data_dir / "training_params.json"))
+    raw_csv = data_dir / "properties.csv"
+    if not raw_csv.exists():
+        raw_csv = data_dir / "data" / "properties.csv"
+    kept = _kept_categories(str(raw_csv))
+    columns = _model_columns(str(data_dir / "training_data.csv"))
 
     features = record.get("Features", np.nan)
     if isinstance(features, (list, tuple)):
@@ -142,20 +158,32 @@ def prepare_record(record, data_dir=None):
 
     return prepared
 
-import torch.nn.functional as F
 
-def embed_images(images, clip_model, clip_proc, MAX_IMGS=10, device="cpu"):
+def embed_images(images, clip_model, clip_proc, MAX_IMGS=10, device=None):
     pil = [Image.fromarray(i) if isinstance(i, np.ndarray) else i for i in images[:MAX_IMGS]]
     pil = [i.convert("RGB") for i in pil]
     if not pil:
         return None
-    x = clip_proc(images=pil, return_tensors="pt")["pixel_values"].to(device).half()
+
+    param = next(clip_model.parameters())
+    model_device = torch.device(device) if device is not None else param.device
+    model_dtype = param.dtype
+
+    # CPU įrenginyje FP16 dažnai nepalaikomas arba labai lėtas -> perjungiame į FP32
+    if model_device.type == "cpu" and model_dtype == torch.float16:
+        clip_model.float()
+        model_dtype = torch.float32
+
+    x = clip_proc(images=pil, return_tensors="pt")["pixel_values"].to(
+        device=model_device, dtype=model_dtype
+    )
     with torch.no_grad():
         e = clip_model.get_image_features(pixel_values=x)
         if not torch.is_tensor(e):
             e = e.pooler_output
-        e = F.normalize(e, dim=-1).float().cpu().numpy()
+        e = F.normalize(e.float(), dim=-1).cpu().numpy()
     return e.mean(axis=0)
+
 
 def add_image_features(prepared, images, pca, clip_model, clip_proc):
     emb = embed_images(images, clip_model, clip_proc) if images else None
