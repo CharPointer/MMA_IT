@@ -2,8 +2,10 @@ training_data.csv
 testing_data.csv
 training_params.json
 test.py
-properties.csv
+# properties.csv
 data/*
+artifacts/
+*.joblib
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
