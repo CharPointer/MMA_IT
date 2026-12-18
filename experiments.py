@@ -3,7 +3,7 @@ Vieninga 5 dalių stratifikuotos kryžminės validacijos eksperimentų sistema.
 
 Palygina:
   1. PyTorch neuroninius tinklus (Mažas, Vidutinis, Didelis) be vaizdų ir su vaizdais (dėmesio telkimas)
-  2. Tiesinę regresiją (Ridge), Atsitiktinį mišką (RF), Gradientinį stiprinimą (HGBR / LightGBM)
+  2. Tiesinę regresiją (Ridge), Atsitiktinį mišką (RF), Gradientinį stiprinimą (HGBR)
      be vaizdų ir su prižiūrimu vaizdų požymiu (Ridge-OOF)
   3. Vaizdų pateikimo palyginimą (Be vaizdų vs. PCA-16 vs. Ridge-OOF)
 
@@ -47,7 +47,6 @@ from ml.metrics import (
     make_stratified_folds,
 )
 from ml.models import (
-    HAS_LIGHTGBM,
     NN_ARCHS,
     TABULAR_MODEL_LABELS,
     build_nn_estimator,
@@ -103,10 +102,6 @@ def _run_tabular_cv(
             model = build_tabular_estimator(model_key, fast=fast)
             model.fit(X_tr_arr, y_tr)
             pred_log = model.predict(X_va_arr)
-        elif model_key == "lgbm":
-            model = build_tabular_estimator(model_key, fast=fast)
-            model.fit(X_tr.to_numpy(dtype=np.float32), y_tr)
-            pred_log = model.predict(X_va.to_numpy(dtype=np.float32))
         else:
             model = build_tabular_estimator(model_key, fast=fast)
             model.fit(X_tr, y_tr)
@@ -246,8 +241,6 @@ def main():
     if args.suite in ("all", "tabular"):
         print("=== 2. TIESINĖS REGRESIJOS IR MEDŽIŲ MODELIŲ PALYGINIMAS ===")
         tab_keys = ["ridge", "rf", "hgbr"]
-        if HAS_LIGHTGBM:
-            tab_keys.append("lgbm")
 
         for m_key in tab_keys:
             m_label = TABULAR_MODEL_LABELS[m_key]

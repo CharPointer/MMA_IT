@@ -4,8 +4,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-COLOR_TAB = "#4C72B0"
-COLOR_IMG = "#55A868"
+COLOR_TAB = "#FF8400"
+COLOR_IMG = "#FF0000"
 COLOR_ALT = "#DD8452"
 COLOR_PUR = "#8172B3"
 

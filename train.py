@@ -89,7 +89,7 @@ def _fit_bundle(
             "nn_state": nn_model.to_cpu_state(),
         }
 
-    # Lenteliniai modeliai (Ridge / RF / HGBR / LightGBM)
+    # Lenteliniai modeliai (Ridge / RF / HGBR)
     X_full = df[tab_cols].copy()
     image_extractor = None
 
@@ -114,8 +114,6 @@ def _fit_bundle(
             cont_cols.extend([f"img_{i}" for i in range(DEFAULT_PCA_COMPONENTS)])
         scaler = ContinuousOnlyScaler(continuous_cols=cont_cols)
         X_in = scaler.fit_transform(X_full)
-    elif model_key == "lgbm":
-        X_in = X_full.to_numpy(dtype=np.float32)
     else:
         X_in = X_full
 

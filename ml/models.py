@@ -1,6 +1,4 @@
 """Modelių registras: tiesinė regresija, medžiai, gradientinis stiprinimas ir PyTorch NN."""
-import importlib.util
-
 import numpy as np
 from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import RidgeCV
@@ -8,11 +6,9 @@ from sklearn.linear_model import RidgeCV
 from ml.config import RANDOM_STATE
 from ml.nn import PyTorchPriceRegressor
 
-HAS_LIGHTGBM = bool(importlib.util.find_spec("lightgbm"))
-
 
 def build_tabular_estimator(model_key: str, fast: bool = False):
-    """Grąžina scikit-learn / GBDT regresorių pagal raktą."""
+    """Grąžina scikit-learn regresorių pagal raktą."""
     if model_key == "ridge":
         return RidgeCV(alphas=np.logspace(-2, 4, 25))
     if model_key == "rf":
@@ -31,23 +27,6 @@ def build_tabular_estimator(model_key: str, fast: bool = False):
             l2_regularization=1.0,
             early_stopping=True,
             random_state=RANDOM_STATE,
-        )
-    if model_key == "lgbm":
-        if not HAS_LIGHTGBM:
-            raise ImportError("LightGBM neįdiegtas šiame įrenginyje.")
-        from lightgbm import LGBMRegressor
-
-        return LGBMRegressor(
-            n_estimators=200 if fast else 800,
-            learning_rate=0.03,
-            num_leaves=31,
-            subsample_for_bin=50000,
-            colsample_bytree=0.8,
-            subsample=0.8,
-            reg_lambda=2.0,
-            random_state=RANDOM_STATE,
-            n_jobs=-1,
-            verbose=-1,
         )
     raise ValueError(f"Nežinomas lentelinio modelio raktas: {model_key}")
 
@@ -81,7 +60,6 @@ TABULAR_MODEL_LABELS = {
     "ridge": "Tiesinė regresija (Ridge)",
     "rf": "Atsitiktinis miškas (RF)",
     "hgbr": "Gradientinis stiprinimas (HGBR)",
-    "lgbm": "LightGBM",
 }
 
 
