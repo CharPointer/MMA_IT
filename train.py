@@ -156,7 +156,7 @@ def main():
     parser.add_argument(
         "--export-app-bundle",
         action="store_true",
-        help="Taip pat išsaugo rf.joblib šakniniame aplanke, kad app.py naudotų šį modelį.",
+        help="Taip pat išsaugo model.joblib šakniniame aplanke, kad app.py naudotų šį modelį.",
     )
     parser.add_argument("--skip-cv", action="store_true", help="Praleisti 5 dalių CV prieš galutinį mokymą.")
     parser.add_argument("--epochs", type=int, default=60)
@@ -218,9 +218,7 @@ def main():
     print(f"* Modelis išsaugotas: {out_path}")
 
     if args.export_app_bundle:
-        app_path = ROOT_DIR / "rf.joblib"
-        # app.py tikisi raktų 'model' ir 'pca' -> paduodame final_bundle kaip 'model',
-        # o inference.predict() jį atpažįsta automatiškai!
+        app_path = ROOT_DIR / "model.joblib"
         joblib.dump({"model": final_bundle, "pca": None}, app_path, compress=3)
         print(f"* Eksportuota svetainei (app.py): {app_path}")
 

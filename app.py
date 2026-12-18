@@ -48,7 +48,7 @@ from inference import predict as model_predict
 # =====================================================================
 # 1. MODELIS
 # =====================================================================
-MODEL_FILE = BASE_DIR / "rf.joblib"
+MODEL_FILE = BASE_DIR / "model.joblib"
 CLIP_NAME = "openai/clip-vit-base-patch32"
 
 # prepare.py šių failų ieško šalia savęs
